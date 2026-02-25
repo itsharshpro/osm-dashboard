@@ -1,11 +1,22 @@
 // ============================================================
-// OSM Dashboard - In-Memory Mock Data Store
+// OSM Dashboard - In-Memory Mock Data Store (GradeView Enhanced)
 // ============================================================
 import { format, subDays, addDays, subHours } from 'date-fns';
 
 // --- Helper to generate IDs ---
 let idCounter = 10000;
 const genId = () => `ID-${++idCounter}`;
+
+// --- ENUMS ---
+export const EXAM_TYPES = ['University', 'Board', 'Recruitment', 'Competitive'];
+export const EVALUATION_MODELS = ['Single', 'Dual', 'Multi-Level'];
+export const MARKING_PATTERNS = ['Absolute', 'Rubric-Based', 'Band-Based'];
+export const SHIFTS = ['Morning', 'Afternoon', 'Evening'];
+export const EVALUATOR_ROLES = ['examiner', 'senior_examiner', 'head_examiner', 'moderator', 'observer', 'administrator'];
+export const EVALUATOR_ROLE_LABELS = {
+    examiner: 'Examiner', senior_examiner: 'Senior Examiner', head_examiner: 'Head Examiner',
+    moderator: 'Moderator', observer: 'Observer', administrator: 'Administrator',
+};
 
 // --- USERS ---
 export const users = [
@@ -38,11 +49,12 @@ const lastNames = ['Sharma', 'Verma', 'Patel', 'Kumar', 'Singh', 'Gupta', 'Joshi
 
 const evalSpecializations = ['Mathematics', 'Computer Science', 'Physics', 'Chemistry', 'Commerce', 'Electronics', 'Mechanical', 'English', 'Management', 'Statistics'];
 
-// --- EVALUATORS ---
+// --- EVALUATORS (with role hierarchy) ---
 export let evaluators = [];
 for (let i = 0; i < 20; i++) {
     const fn = firstNames[(i * 7 + 3) % firstNames.length];
     const ln = lastNames[(i * 3 + 1) % lastNames.length];
+    const roleIndex = i < 10 ? 0 : i < 14 ? 1 : i < 17 ? 2 : i < 19 ? 3 : 4;
     evaluators.push({
         id: `EV-${String(i + 1).padStart(3, '0')}`,
         name: `${fn} ${ln}`,
@@ -50,15 +62,22 @@ for (let i = 0; i < 20; i++) {
         password: `eval${i + 1}`,
         phone: `98${String(10000000 + i * 4321).slice(0, 8)}`,
         specialization: evalSpecializations[i % evalSpecializations.length],
+        evaluatorRole: EVALUATOR_ROLES[roleIndex],
         assignedExams: [],
         totalEvaluated: Math.floor(Math.random() * 200) + 20,
         status: i < 16 ? 'active' : 'inactive',
         joinedDate: format(subDays(new Date(), Math.floor(Math.random() * 365) + 30), 'yyyy-MM-dd'),
+        maxLoadPerDay: 30 + Math.floor(Math.random() * 20),
+        currentLoad: Math.floor(Math.random() * 25),
+        conflictsOfInterest: [],
+        avgTimePerScript: Math.floor(Math.random() * 15) + 5,
+        scriptsPerHour: Math.floor(Math.random() * 8) + 3,
     });
 }
 
-// --- EXAMS ---
+// --- EXAMS (GradeView Enhanced) ---
 const examStatuses = ['active', 'completed', 'upcoming', 'draft'];
+const conductingBodies = ['Delhi University', 'CBSE Board', 'UPSC', 'SSC', 'State PSC', 'IIT Council'];
 export let exams = [];
 for (let i = 0; i < 18; i++) {
     const subj = subjects[i % subjects.length];
@@ -70,9 +89,36 @@ for (let i = 0; i < 18; i++) {
             status === 'upcoming' ? (Math.floor(Math.random() * 20) + 5) : 0;
     const examDate = format(addDays(new Date(), daysOffset), 'yyyy-MM-dd');
 
+    // Generate 2-4 subjects per exam
+    const numSubjects = 2 + (i % 3);
+    const examSubjects = [];
+    for (let s = 0; s < numSubjects; s++) {
+        const si = (i * 3 + s) % subjects.length;
+        examSubjects.push({
+            id: `SUB-${String(i + 1).padStart(3, '0')}-${s + 1}`,
+            subjectName: subjects[si],
+            subjectCode: `${subjects[si].substring(0, 3).toUpperCase()}${100 + si}`,
+            maxMarks: [50, 75, 100][s % 3],
+            date: format(addDays(new Date(), daysOffset + s), 'yyyy-MM-dd'),
+            shift: SHIFTS[s % 3],
+            questionPaperUploaded: status !== 'draft',
+            questionPaperName: status !== 'draft' ? `${subjects[si].replace(/\s/g, '_')}_QP.pdf` : null,
+            markingSchemeUploaded: status !== 'draft' && Math.random() > 0.3,
+            markingSchemeName: status !== 'draft' ? `${subjects[si].replace(/\s/g, '_')}_Rubric.pdf` : null,
+        });
+    }
+
     exams.push({
         id: `EX-${String(i + 1).padStart(3, '0')}`,
         name: `${subj} - ${sem} Examination`,
+        examName: `${course} ${sem} End-Term ${new Date().getFullYear()}`,
+        conductingBody: conductingBodies[i % conductingBodies.length],
+        examType: EXAM_TYPES[i % EXAM_TYPES.length],
+        evaluationModel: EVALUATION_MODELS[i % EVALUATION_MODELS.length],
+        markingPattern: MARKING_PATTERNS[i % MARKING_PATTERNS.length],
+        moderationRules: i % 2 === 0 ? 'Apply ±5% moderation if average deviation > 10%' : 'No moderation',
+        reEvalPolicy: i % 3 === 0 ? 'Allow re-evaluation within 15 days of result publication' : 'Re-evaluation on request with fee',
+        resultProcessingRules: 'Auto-compile after all scripts evaluated. Apply grace marks if enabled.',
         subject: subj,
         course,
         semester: sem,
@@ -88,6 +134,9 @@ for (let i = 0; i < 18; i++) {
         assignedEvaluators: [],
         candidateCount: 0,
         evaluatedCount: 0,
+        subjects: examSubjects,
+        graceMarksEnabled: i % 3 === 0,
+        graceMarksValue: i % 3 === 0 ? 5 : 0,
     });
 }
 
@@ -124,7 +173,7 @@ exams.forEach((exam, ei) => {
     exam.candidateCount = candidates.filter(c => c.examIds.includes(exam.id)).length;
 });
 
-// --- ANSWER SHEETS ---
+// --- ANSWER SHEETS (GradeView Enhanced) ---
 export let answerSheets = [];
 let sheetIdx = 0;
 exams.forEach(exam => {
@@ -149,6 +198,11 @@ exams.forEach(exam => {
             if (mark !== null) totalObtained += mark;
         }
 
+        // Dual evaluation support
+        const isDualEval = exam.evaluationModel === 'Dual';
+        const secondEvIdx = isDualEval ? (evIdx + 1) % assignedEvals.length : null;
+        const secondMarks = isDualEval && isEvaluated ? Math.min(totalObtained + Math.floor(Math.random() * 10) - 5, exam.totalMarks) : null;
+
         answerSheets.push({
             id: `AS-${String(++sheetIdx).padStart(5, '0')}`,
             examId: exam.id,
@@ -157,12 +211,24 @@ exams.forEach(exam => {
             rollNo: cand.rollNo,
             evaluatorId: assignedEvals[evIdx].id,
             evaluatorName: assignedEvals[evIdx].name,
+            secondEvaluatorId: isDualEval ? assignedEvals[secondEvIdx].id : null,
+            secondEvaluatorName: isDualEval ? assignedEvals[secondEvIdx].name : null,
+            secondMarks,
             status: isEvaluated ? 'evaluated' : (Math.random() > 0.5 ? 'in-progress' : 'pending'),
             marks: isEvaluated ? Math.min(totalObtained, exam.totalMarks) : null,
+            finalMarks: isEvaluated && isDualEval && secondMarks != null ? Math.round(((Math.min(totalObtained, exam.totalMarks)) + secondMarks) / 2) : (isEvaluated ? Math.min(totalObtained, exam.totalMarks) : null),
             totalMarks: exam.totalMarks,
             questionWiseMarks,
             uploadedAt: format(subDays(new Date(), Math.floor(Math.random() * 20) + 1), 'yyyy-MM-dd'),
             evaluatedAt: isEvaluated ? format(subDays(new Date(), Math.floor(Math.random() * 10)), 'yyyy-MM-dd') : null,
+            qrCode: `QR-${String(sheetIdx).padStart(6, '0')}`,
+            identityMasked: Math.random() > 0.3,
+            qualityScore: Math.floor(Math.random() * 30) + 70,
+            integrityStatus: Math.random() > 0.05 ? 'valid' : 'flagged',
+            pagesCount: Math.floor(Math.random() * 12) + 8,
+            annotations: [],
+            moderationApplied: false,
+            moderatedMarks: null,
         });
     });
     exam.evaluatedCount = answerSheets.filter(s => s.examId === exam.id && s.status === 'evaluated').length;
@@ -207,7 +273,7 @@ for (let i = 0; i < 25; i++) {
 }
 
 // ============================================================
-// CRUD Functions
+// CRUD Functions (GradeView Enhanced)
 // ============================================================
 
 export function getExams() { return [...exams]; }
@@ -218,12 +284,22 @@ export function addExam(data) {
         id: genId(),
         ...data,
         status: data.status || 'draft',
+        examType: data.examType || 'University',
+        evaluationModel: data.evaluationModel || 'Single',
+        markingPattern: data.markingPattern || 'Absolute',
+        moderationRules: data.moderationRules || '',
+        reEvalPolicy: data.reEvalPolicy || '',
+        resultProcessingRules: data.resultProcessingRules || '',
+        conductingBody: data.conductingBody || '',
         questionPaperUploaded: false,
         questionPaperName: null,
         createdAt: format(new Date(), 'yyyy-MM-dd'),
         assignedEvaluators: [],
         candidateCount: 0,
         evaluatedCount: 0,
+        subjects: data.subjects || [],
+        graceMarksEnabled: data.graceMarksEnabled || false,
+        graceMarksValue: data.graceMarksValue || 0,
     };
     exams = [newExam, ...exams];
     return newExam;
@@ -237,6 +313,27 @@ export function updateExam(id, data) {
 export function deleteExam(id) {
     exams = exams.filter(e => e.id !== id);
     answerSheets = answerSheets.filter(s => s.examId !== id);
+}
+
+// --- Subject CRUD ---
+export function addSubjectToExam(examId, subjectData) {
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return null;
+    const newSubject = { id: genId(), ...subjectData, questionPaperUploaded: false, markingSchemeUploaded: false };
+    exam.subjects = [...(exam.subjects || []), newSubject];
+    return newSubject;
+}
+
+export function updateSubject(examId, subjectId, data) {
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return;
+    exam.subjects = (exam.subjects || []).map(s => s.id === subjectId ? { ...s, ...data } : s);
+}
+
+export function deleteSubject(examId, subjectId) {
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return;
+    exam.subjects = (exam.subjects || []).filter(s => s.id !== subjectId);
 }
 
 export function getCandidates() { return [...candidates]; }
@@ -292,10 +389,16 @@ export function addEvaluator(data) {
     const newEval = {
         id: genId(),
         ...data,
+        evaluatorRole: data.evaluatorRole || 'examiner',
         assignedExams: [],
         totalEvaluated: 0,
         status: 'active',
         joinedDate: format(new Date(), 'yyyy-MM-dd'),
+        maxLoadPerDay: data.maxLoadPerDay || 30,
+        currentLoad: 0,
+        conflictsOfInterest: [],
+        avgTimePerScript: 0,
+        scriptsPerHour: 0,
     };
     evaluators = [newEval, ...evaluators];
     return newEval;
@@ -311,6 +414,10 @@ export function deleteEvaluator(id) {
 
 export function getAnswerSheets(examId) {
     return examId ? answerSheets.filter(s => s.examId === examId) : [...answerSheets];
+}
+
+export function getAnswerSheetById(id) {
+    return answerSheets.find(s => s.id === id);
 }
 
 export function assignEvaluatorsToExam(examId, evaluatorIds, mode = 'auto') {
@@ -330,6 +437,112 @@ export function assignEvaluatorsToExam(examId, evaluatorIds, mode = 'auto') {
             sheet.evaluatorName = evaluators.find(e => e.id === evId)?.name || '';
         });
     }
+}
+
+// --- Auto Distribution & Conflict Checking ---
+export function autoDistributeScripts(examId) {
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return;
+    const activeEvals = evaluators.filter(e => e.status === 'active' && exam.assignedEvaluators.includes(e.id));
+    if (activeEvals.length === 0) return;
+    const sheets = answerSheets.filter(s => s.examId === examId && s.status === 'pending');
+    sheets.forEach((sheet, i) => {
+        const evIdx = i % activeEvals.length;
+        sheet.evaluatorId = activeEvals[evIdx].id;
+        sheet.evaluatorName = activeEvals[evIdx].name;
+    });
+}
+
+export function checkConflict(evaluatorId, candidateId) {
+    const ev = evaluators.find(e => e.id === evaluatorId);
+    return ev?.conflictsOfInterest?.includes(candidateId) || false;
+}
+
+export function reassignPendingScripts(examId) {
+    const sheets = answerSheets.filter(s => s.examId === examId && s.status === 'pending' && !s.evaluatorId);
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return;
+    const activeEvals = evaluators.filter(e => e.status === 'active' && exam.assignedEvaluators.includes(e.id))
+        .sort((a, b) => a.currentLoad - b.currentLoad);
+    sheets.forEach((sheet, i) => {
+        if (activeEvals.length > 0) {
+            const ev = activeEvals[i % activeEvals.length];
+            sheet.evaluatorId = ev.id;
+            sheet.evaluatorName = ev.name;
+        }
+    });
+}
+
+// --- OSM Marking Functions ---
+export function evaluateSheet(sheetId, questionMarks, annotations = []) {
+    const sheet = answerSheets.find(s => s.id === sheetId);
+    if (!sheet) return null;
+    sheet.questionWiseMarks = questionMarks;
+    sheet.marks = questionMarks.reduce((sum, q) => sum + (q.marksObtained || 0), 0);
+    sheet.finalMarks = sheet.marks;
+    sheet.status = 'evaluated';
+    sheet.evaluatedAt = format(new Date(), 'yyyy-MM-dd');
+    sheet.annotations = annotations;
+    return sheet;
+}
+
+export function getNextPendingSheet(evaluatorId, examId) {
+    return answerSheets.find(s => s.evaluatorId === evaluatorId && s.examId === examId && (s.status === 'pending' || s.status === 'in-progress'));
+}
+
+export function getEvaluatorSheets(evaluatorId) {
+    return answerSheets.filter(s => s.evaluatorId === evaluatorId);
+}
+
+// --- FR Check Audit Log ---
+export let frCheckLog = [];
+export function logFRCheck(evaluatorId, status) {
+    frCheckLog.push({ id: genId(), evaluatorId, status, timestamp: new Date().toISOString() });
+}
+export function getFRCheckLog(evaluatorId) {
+    return evaluatorId ? frCheckLog.filter(l => l.evaluatorId === evaluatorId) : [...frCheckLog];
+}
+
+// --- Result Processing ---
+export function compileFinalResults(examId) {
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return [];
+    const sheets = answerSheets.filter(s => s.examId === examId && s.status === 'evaluated');
+    return sheets.map(s => ({
+        ...s,
+        finalMarks: s.finalMarks ?? s.marks,
+        passed: (s.finalMarks ?? s.marks) >= exam.passingMarks,
+    }));
+}
+
+export function applyModeration(examId, factor) {
+    const sheets = answerSheets.filter(s => s.examId === examId && s.status === 'evaluated');
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return;
+    sheets.forEach(s => {
+        const adjusted = Math.min(Math.round(s.marks * (1 + factor / 100)), exam.totalMarks);
+        s.moderationApplied = true;
+        s.moderatedMarks = adjusted;
+        s.finalMarks = adjusted;
+    });
+}
+
+export function getResultSummary(examId) {
+    const exam = exams.find(e => e.id === examId);
+    if (!exam) return null;
+    const sheets = answerSheets.filter(s => s.examId === examId && s.status === 'evaluated');
+    const totalStudents = sheets.length;
+    const passed = sheets.filter(s => (s.finalMarks ?? s.marks) >= exam.passingMarks).length;
+    const allMarks = sheets.map(s => s.finalMarks ?? s.marks);
+    return {
+        examId, examName: exam.name, totalStudents,
+        passed, failed: totalStudents - passed,
+        passRate: totalStudents > 0 ? Math.round((passed / totalStudents) * 100) : 0,
+        average: totalStudents > 0 ? Math.round(allMarks.reduce((a, b) => a + b, 0) / totalStudents) : 0,
+        highest: allMarks.length > 0 ? Math.max(...allMarks) : 0,
+        lowest: allMarks.length > 0 ? Math.min(...allMarks) : 0,
+        totalMarks: exam.totalMarks,
+    };
 }
 
 export function uploadAnswerSheets(examId, count = 10) {

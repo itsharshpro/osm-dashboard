@@ -8,6 +8,9 @@ const pageTitles = {
     '/exams': 'Examinations',
     '/candidates': 'Candidates',
     '/evaluators': 'Evaluators',
+    '/evaluator-assignment': 'Evaluator Assignment',
+    '/live-monitoring': 'Live Monitoring',
+    '/evaluator-home': 'My Evaluation',
     '/analytics': 'Analytics',
     '/reports': 'Reports',
     '/results/candidate-marks': 'Candidate Marks',
@@ -18,6 +21,7 @@ const pageTitles = {
     '/results/auto-evaluation': 'Auto Evaluation',
     '/results/question-wise': 'Question Analysis',
     '/results/question-evaluator': 'Evaluator Question Analysis',
+    '/results/processing': 'Result Processing',
 };
 
 export default function Topbar() {
@@ -27,7 +31,7 @@ export default function Topbar() {
     const [showMenu, setShowMenu] = useState(false);
     const menuRef = useRef(null);
 
-    const pageTitle = pageTitles[location.pathname] || (location.pathname.startsWith('/exams/') ? 'Exam Details' : 'Dashboard');
+    const pageTitle = pageTitles[location.pathname] || (location.pathname.startsWith('/exams/') ? 'Exam Details' : location.pathname.startsWith('/osm-marking') ? 'On-Screen Marking' : 'Dashboard');
 
     useEffect(() => {
         const handler = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setShowMenu(false); };

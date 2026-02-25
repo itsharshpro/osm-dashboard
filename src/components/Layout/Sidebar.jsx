@@ -4,14 +4,18 @@ import { useAuth } from '../../context/AuthContext';
 import {
     LayoutDashboard, FileText, Users, UserCheck, BarChart3,
     ClipboardList, ChevronDown, ChevronLeft, ChevronRight,
-    Award, BookOpen, GraduationCap, RefreshCw, Bot, HelpCircle, Layers
+    Award, BookOpen, GraduationCap, RefreshCw, Bot, HelpCircle, Layers,
+    Activity, Shuffle, PenTool, Home, Calculator
 } from 'lucide-react';
 
 const allNavItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'client', 'evaluator'] },
+    { path: '/evaluator-home', label: 'My Evaluation', icon: Home, roles: ['evaluator'] },
     { path: '/exams', label: 'Examinations', icon: FileText, roles: ['admin', 'client', 'evaluator'] },
     { path: '/candidates', label: 'Candidates', icon: Users, roles: ['admin'] },
     { path: '/evaluators', label: 'Evaluators', icon: UserCheck, roles: ['admin'] },
+    { path: '/evaluator-assignment', label: 'Assignment', icon: Shuffle, roles: ['admin'] },
+    { path: '/live-monitoring', label: 'Live Monitoring', icon: Activity, roles: ['admin'] },
     {
         label: 'Results', icon: Award, roles: ['admin', 'client', 'evaluator'],
         children: [
@@ -23,6 +27,7 @@ const allNavItems = [
             { path: '/results/auto-evaluation', label: 'Auto Evaluation', icon: Bot, roles: ['admin'] },
             { path: '/results/question-wise', label: 'Question Wise', icon: HelpCircle, roles: ['admin', 'evaluator'] },
             { path: '/results/question-evaluator', label: 'Q. Evaluator', icon: UserCheck, roles: ['admin', 'evaluator'] },
+            { path: '/results/processing', label: 'Result Processing', icon: Calculator, roles: ['admin'] },
         ]
     },
     { path: '/analytics', label: 'Analytics', icon: BarChart3, roles: ['admin', 'client'] },
@@ -67,8 +72,8 @@ export default function Sidebar({ collapsed, setCollapsed }) {
                 </div>
                 {!collapsed && (
                     <div className="animate-fade-in">
-                        <p className="text-sm font-bold text-text-primary tracking-tight">OSM</p>
-                        <p className="text-[9px] font-semibold text-text-muted tracking-widest uppercase">Dashboard</p>
+                        <p className="text-sm font-bold text-text-primary tracking-tight">GradeView</p>
+                        <p className="text-[9px] font-semibold text-text-muted tracking-widest uppercase">OSM Dashboard</p>
                     </div>
                 )}
             </div>

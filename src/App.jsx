@@ -17,6 +17,12 @@ import AutoEvaluation from './pages/Results/AutoEvaluation';
 import QuestionWiseDetails from './pages/Results/QuestionWiseDetails';
 import QuestionWiseEvaluator from './pages/Results/QuestionWiseEvaluator';
 import Reports from './pages/Reports';
+// GradeView new pages
+import EvaluatorAssignment from './pages/EvaluatorAssignment';
+import LiveMonitoring from './pages/LiveMonitoring';
+import EvaluatorDashboard from './pages/EvaluatorDashboard';
+import OSMMarking from './pages/OSMMarking';
+import ResultProcessing from './pages/Results/ResultProcessing';
 
 export default function App() {
   return (
@@ -30,6 +36,10 @@ export default function App() {
             <Route path="/exams/:examId" element={<ExamDetail />} />
             <Route path="/candidates" element={<Candidates />} />
             <Route path="/evaluators" element={<Evaluators />} />
+            <Route path="/evaluator-assignment" element={<EvaluatorAssignment />} />
+            <Route path="/live-monitoring" element={<LiveMonitoring />} />
+            <Route path="/evaluator-home" element={<EvaluatorDashboard />} />
+            <Route path="/osm-marking/:examId/:sheetId" element={<OSMMarking />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/results/candidate-marks" element={<CandidateMarks />} />
             <Route path="/results/subject-wise" element={<SubjectWise />} />
@@ -39,6 +49,7 @@ export default function App() {
             <Route path="/results/auto-evaluation" element={<AutoEvaluation />} />
             <Route path="/results/question-wise" element={<QuestionWiseDetails />} />
             <Route path="/results/question-evaluator" element={<QuestionWiseEvaluator />} />
+            <Route path="/results/processing" element={<ResultProcessing />} />
             <Route path="/reports" element={<Reports />} />
           </Route>
           <Route path="*" element={<Navigate to="/login" replace />} />

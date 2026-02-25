@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getEvaluators, addEvaluator, deleteEvaluator, updateEvaluator } from '../data/mockData';
+import { getEvaluators, addEvaluator, deleteEvaluator, updateEvaluator, EVALUATOR_ROLES, EVALUATOR_ROLE_LABELS } from '../data/mockData';
 import DataTable from '../components/ui/DataTable';
 import Modal from '../components/ui/Modal';
 import { Plus, Trash2, UserCheck, Key, Eye, EyeOff } from 'lucide-react';
@@ -9,7 +9,7 @@ export default function Evaluators() {
     const [showAdd, setShowAdd] = useState(false);
     const [showCreds, setShowCreds] = useState(null);
     const [showPw, setShowPw] = useState(false);
-    const [form, setForm] = useState({ name: '', email: '', phone: '', specialization: '', password: '' });
+    const [form, setForm] = useState({ name: '', email: '', phone: '', specialization: '', password: '', evaluatorRole: 'examiner' });
 
     const refresh = () => setEvaluators(getEvaluators());
 
@@ -18,7 +18,7 @@ export default function Evaluators() {
         addEvaluator(form);
         refresh();
         setShowAdd(false);
-        setForm({ name: '', email: '', phone: '', specialization: '', password: '' });
+        setForm({ name: '', email: '', phone: '', specialization: '', password: '', evaluatorRole: 'examiner' });
     };
 
     const handleDelete = (id) => { if (confirm('Delete?')) { deleteEvaluator(id); refresh(); } };
@@ -73,6 +73,20 @@ export default function Evaluators() {
                         { header: 'Exams', accessor: 'assignedExams', render: r => <span className="text-xs font-bold">{r.assignedExams.length}</span> },
                         { header: 'Evaluated', accessor: 'totalEvaluated', render: r => <span className="text-xs font-bold">{r.totalEvaluated}</span> },
                         {
+                            header: 'Role', accessor: 'evaluatorRole', render: r => {
+                                const roleColors = {
+                                    examiner: { bg: '#EEF2FF', text: '#6366F1', border: '#C7D2FE' },
+                                    senior_examiner: { bg: '#FFF7ED', text: '#EA580C', border: '#FED7AA' },
+                                    head_examiner: { bg: '#ECFDF5', text: '#059669', border: '#A7F3D0' },
+                                    moderator: { bg: '#F5F3FF', text: '#7C3AED', border: '#DDD6FE' },
+                                    observer: { bg: '#F8FAFC', text: '#64748B', border: '#E2E8F0' },
+                                    administrator: { bg: '#FFF1F2', text: '#E11D48', border: '#FECDD3' },
+                                };
+                                const rc = roleColors[r.evaluatorRole] || roleColors.examiner;
+                                return <span className="lux-badge" style={{ background: rc.bg, color: rc.text, border: `1px solid ${rc.border}` }}>{EVALUATOR_ROLE_LABELS[r.evaluatorRole] || 'Examiner'}</span>;
+                            }
+                        },
+                        {
                             header: 'Status', accessor: 'status', render: r => {
                                 const s = statusStyle[r.status] || statusStyle.inactive;
                                 return (
@@ -123,9 +137,15 @@ export default function Evaluators() {
                             <input value={form.specialization} onChange={e => setForm({ ...form, specialization: e.target.value })} className="lux-input w-full px-3.5 py-2.5 text-sm" required />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold text-text-secondary mb-1.5">Password</label>
-                            <input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} className="lux-input w-full px-3.5 py-2.5 text-sm" required />
+                            <label className="block text-xs font-semibold text-text-secondary mb-1.5">Role</label>
+                            <select value={form.evaluatorRole} onChange={e => setForm({ ...form, evaluatorRole: e.target.value })} className="lux-input w-full px-3.5 py-2.5 text-sm">
+                                {EVALUATOR_ROLES.map(r => <option key={r} value={r}>{EVALUATOR_ROLE_LABELS[r]}</option>)}
+                            </select>
                         </div>
+                    </div>
+                    <div>
+                        <label className="block text-xs font-semibold text-text-secondary mb-1.5">Password</label>
+                        <input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} className="lux-input w-full px-3.5 py-2.5 text-sm" required />
                     </div>
                     <div className="flex justify-end gap-3 pt-3">
                         <button type="button" onClick={() => setShowAdd(false)} className="lux-btn-ghost px-4 py-2.5 text-sm">Cancel</button>
