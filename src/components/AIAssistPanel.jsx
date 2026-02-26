@@ -1,7 +1,16 @@
-import { useMemo } from 'react';
-import { Sparkles, TrendingUp, AlertTriangle, Eye, BarChart3, Target, CheckCircle, XCircle, Clock, Flag } from 'lucide-react';
+import { useMemo, useEffect, useRef } from 'react';
+import { Sparkles, AlertTriangle, Flag } from 'lucide-react';
 
-export default function AIAssistPanel({ marks, exam, sheet, selectedSubject, aiEvaluationData }) {
+export default function AIAssistPanel({ marks, exam, sheet, selectedSubject, aiEvaluationData, activeQuestionNo }) {
+    const questionRefs = useRef({});
+
+    // Auto-scroll to the active question when it changes
+    useEffect(() => {
+        if (activeQuestionNo && questionRefs.current[activeQuestionNo]) {
+            questionRefs.current[activeQuestionNo].scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }, [activeQuestionNo]);
+
     // Calculate summary stats
     const stats = useMemo(() => {
         if (!aiEvaluationData) return null;
@@ -33,7 +42,7 @@ export default function AIAssistPanel({ marks, exam, sheet, selectedSubject, aiE
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-3">
-                {/* No data placeholder for non-science subjects */}
+                {/* No data placeholder for non-science */}
                 {!aiEvaluationData && (
                     <div className="flex flex-col items-center justify-center py-12 text-center">
                         <div className="w-16 h-16 rounded-3xl mb-4 flex items-center justify-center" style={{ background: '#F1F5F9', border: '2px dashed #CBD5E1' }}>
@@ -44,7 +53,7 @@ export default function AIAssistPanel({ marks, exam, sheet, selectedSubject, aiE
                     </div>
                 )}
 
-                {/* AI Evaluation content for Science */}
+                {/* AI Evaluation for Science */}
                 {aiEvaluationData && stats && (
                     <>
                         {/* Summary Stats */}
@@ -81,10 +90,14 @@ export default function AIAssistPanel({ marks, exam, sheet, selectedSubject, aiE
                         {/* Per-Question AI Evaluation */}
                         {aiEvaluationData.map(q => {
                             const style = getStatusStyle(q.status);
+                            const isActive = activeQuestionNo === q.questionNo;
                             return (
-                                <div key={q.questionNo} className="rounded-xl overflow-hidden" style={{ border: `1px solid ${style.border}` }}>
+                                <div key={q.questionNo}
+                                    ref={el => { questionRefs.current[q.questionNo] = el; }}
+                                    className={`rounded-xl overflow-hidden transition-all duration-200 ${isActive ? 'ring-2 ring-primary shadow-md' : ''}`}
+                                    style={{ border: `1px solid ${isActive ? '#6366F1' : style.border}` }}>
                                     {/* Question Header */}
-                                    <div className="flex items-center justify-between px-3 py-2.5" style={{ background: style.bg }}>
+                                    <div className="flex items-center justify-between px-3 py-2.5" style={{ background: isActive ? '#EEF2FF' : style.bg }}>
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-extrabold text-text-primary">Q{q.questionNo}</span>
                                             <span className="text-[9px] font-bold px-2 py-0.5 rounded-full"
@@ -153,7 +166,7 @@ export default function AIAssistPanel({ marks, exam, sheet, selectedSubject, aiE
                                             <p className="text-[10px] text-text-secondary leading-relaxed">{q.aiEvaluation}</p>
                                         </div>
 
-                                        {/* Flag reason if flagged */}
+                                        {/* Flag reason */}
                                         {q.flagged && q.flagReason && (
                                             <div className="flex items-start gap-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200">
                                                 <Flag className="w-3 h-3 text-accent-amber mt-0.5 flex-shrink-0" />

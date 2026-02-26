@@ -1,20 +1,183 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { getExamById, getAnswerSheetById, getAnswerSheets, evaluateSheet, getExams } from '../data/mockData';
-import { subjects as pdfSubjects, scienceMarks, scienceAIEvaluation, generateEmptyMarks } from '../data/evaluationData';
+import {
+    subjects as pdfSubjects, scienceMarks, scienceAIEvaluation, generateEmptyMarks,
+    scienceDocTabs, sciencePageMap,
+} from '../data/evaluationData';
 import AIAssistPanel from '../components/AIAssistPanel';
 import FRCheckPanel from '../components/FRCheckPanel';
-import { ArrowLeft, ChevronLeft, ChevronRight, Save, Check, X, Type, Highlighter, Underline, FileText, Maximize2, Minimize2, ChevronDown, BookOpen } from 'lucide-react';
+import {
+    ArrowLeft, ChevronLeft, ChevronRight, Save, Check, X, Type,
+    Highlighter, Underline, FileText, Maximize2, Minimize2, ChevronDown,
+    BookOpen, ClipboardList, Sparkles, Trash2,
+} from 'lucide-react';
 
-// Set up PDF.js worker
 pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
+// ─── Stable PDF Viewer (memo prevents re-renders from parent state) ───
+const StablePdfViewer = memo(function StablePdfViewer({
+    file, isFullscreen, onLoadSuccess, pageRefs, annotations, activeTool,
+    onAddAnnotation, onMoveAnnotation, onRemoveAnnotation,
+}) {
+    const [numPagesLocal, setNumPagesLocal] = useState(null);
+    const scrollContainerRef = useRef(null);
+
+    const handleLoadSuccess = useCallback(({ numPages: n }) => {
+        setNumPagesLocal(n);
+        onLoadSuccess(n);
+    }, [onLoadSuccess]);
+
+    return (
+        <div ref={scrollContainerRef}
+            className={`overflow-y-auto ${isFullscreen ? 'h-[calc(100vh-48px)]' : 'flex-1'}`}
+            style={{ background: '#525659' }}>
+            <Document
+                file={file}
+                onLoadSuccess={handleLoadSuccess}
+                loading={
+                    <div className="flex items-center justify-center py-20">
+                        <div className="text-center">
+                            <div className="w-10 h-10 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                            <p className="text-xs text-white/70 font-medium">Loading PDF...</p>
+                        </div>
+                    </div>
+                }
+                error={
+                    <div className="flex items-center justify-center py-20">
+                        <div className="text-center">
+                            <p className="text-sm text-white/80 font-bold mb-1">Failed to load PDF</p>
+                            <p className="text-[10px] text-white/50">Check that the file exists in the public folder</p>
+                        </div>
+                    </div>
+                }
+            >
+                <div className="flex flex-col items-center py-4 gap-4">
+                    {Array.from({ length: numPagesLocal || 0 }, (_, i) => (
+                        <PdfPageWithAnnotations
+                            key={`page_${i + 1}`}
+                            pageNumber={i + 1}
+                            width={isFullscreen ? Math.min(900, window.innerWidth - 80) : 580}
+                            pageRef={el => { if (pageRefs) pageRefs.current[i + 1] = el; }}
+                            annotations={(annotations || []).filter(a => a.page === i + 1)}
+                            activeTool={activeTool}
+                            onAddAnnotation={onAddAnnotation}
+                            onMoveAnnotation={onMoveAnnotation}
+                            onRemoveAnnotation={onRemoveAnnotation}
+                        />
+                    ))}
+                </div>
+            </Document>
+        </div>
+    );
+});
+
+// ─── Single PDF Page with annotation overlay ───
+const PdfPageWithAnnotations = memo(function PdfPageWithAnnotations({
+    pageNumber, width, pageRef, annotations, activeTool, onAddAnnotation, onMoveAnnotation, onRemoveAnnotation,
+}) {
+    const containerRef = useRef(null);
+    const [dragging, setDragging] = useState(null);
+
+    const handleContainerClick = useCallback((e) => {
+        if (!activeTool || dragging) return;
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const x = ((e.clientX - rect.left) / rect.width) * 100;
+        const y = ((e.clientY - rect.top) / rect.height) * 100;
+        onAddAnnotation?.({ page: pageNumber, x, y, tool: activeTool, id: Date.now() + Math.random() });
+    }, [activeTool, pageNumber, onAddAnnotation, dragging]);
+
+    const handleDragStart = useCallback((e, annot) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origXPct = annot.x;
+        const origYPct = annot.y;
+
+        setDragging(annot.id);
+
+        const onMove = (ev) => {
+            const dx = ((ev.clientX - startX) / rect.width) * 100;
+            const dy = ((ev.clientY - startY) / rect.height) * 100;
+            const newX = Math.max(0, Math.min(100, origXPct + dx));
+            const newY = Math.max(0, Math.min(100, origYPct + dy));
+            onMoveAnnotation?.(annot.id, newX, newY);
+        };
+        const onUp = () => {
+            setDragging(null);
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    }, [onMoveAnnotation]);
+
+    const getAnnotSymbol = (tool) => {
+        switch (tool) {
+            case 'tick': return { symbol: '✔', color: '#10B981', bg: 'rgba(16,185,129,0.15)' };
+            case 'cross': return { symbol: '✘', color: '#F43F5E', bg: 'rgba(244,63,94,0.15)' };
+            case 'underline': return { symbol: '___', color: '#6366F1', bg: 'rgba(99,102,241,0.15)' };
+            case 'highlight': return { symbol: '▮', color: '#F59E0B', bg: 'rgba(245,158,11,0.15)' };
+            case 'remark': return { symbol: 'T', color: '#0EA5E9', bg: 'rgba(14,165,233,0.15)' };
+            default: return { symbol: '?', color: '#999', bg: 'rgba(0,0,0,0.1)' };
+        }
+    };
+
+    return (
+        <div ref={el => { containerRef.current = el; pageRef?.(el); }}
+            className="shadow-lg rounded-lg overflow-hidden relative"
+            style={{ cursor: activeTool ? 'crosshair' : 'default' }}
+            onClick={handleContainerClick}>
+            <Page
+                pageNumber={pageNumber}
+                width={width}
+                renderTextLayer={true}
+                renderAnnotationLayer={true}
+            />
+            {/* Annotation overlay */}
+            {annotations.map(annot => {
+                const { symbol, color, bg } = getAnnotSymbol(annot.tool);
+                return (
+                    <div key={annot.id}
+                        className="absolute flex items-center justify-center select-none group"
+                        style={{
+                            left: `${annot.x}%`, top: `${annot.y}%`,
+                            transform: 'translate(-50%, -50%)',
+                            cursor: dragging === annot.id ? 'grabbing' : 'grab',
+                            zIndex: dragging === annot.id ? 50 : 10,
+                        }}
+                        onMouseDown={(e) => handleDragStart(e, annot)}>
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold transition-transform duration-100 hover:scale-125"
+                            style={{ background: bg, color, border: `2px solid ${color}`, boxShadow: `0 2px 6px ${bg}` }}>
+                            {symbol}
+                        </div>
+                        {/* Delete button on hover */}
+                        <button
+                            className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                            style={{ fontSize: '8px', lineHeight: 1 }}
+                            onClick={(e) => { e.stopPropagation(); onRemoveAnnotation?.(annot.id); }}
+                            onMouseDown={e => e.stopPropagation()}>
+                            ×
+                        </button>
+                    </div>
+                );
+            })}
+        </div>
+    );
+});
+
+// ─── Main Component ───
 export default function OSMMarking() {
     const { examId, sheetId } = useParams();
     const navigate = useNavigate();
+
     const [exam, setExam] = useState(null);
     const [sheet, setSheet] = useState(null);
     const [selectedSubject, setSelectedSubject] = useState(pdfSubjects[0]);
@@ -29,7 +192,11 @@ export default function OSMMarking() {
     const [subjectDropdownOpen, setSubjectDropdownOpen] = useState(false);
     const [numPages, setNumPages] = useState(null);
     const [pdfFullscreen, setPdfFullscreen] = useState(false);
-    const pdfContainerRef = useRef(null);
+    const [activeQuestionNo, setActiveQuestionNo] = useState(null);
+    const [activeDocTab, setActiveDocTab] = useState('answersheet');
+    const [annotations, setAnnotations] = useState([]);
+
+    const pageRefs = useRef({});
 
     useEffect(() => {
         const e = getExamById(examId) || getExams().find(ex => ex.id === examId);
@@ -38,16 +205,19 @@ export default function OSMMarking() {
         setSheet(s);
     }, [examId, sheetId]);
 
-    // Load marks when subject changes
     useEffect(() => {
         if (selectedSubject.id === 'science') {
             setMarks(scienceMarks.map(q => ({ ...q })));
+            setActiveDocTab('answersheet');
         } else {
             setMarks(generateEmptyMarks(selectedSubject.totalQuestions));
+            setActiveDocTab('aireport');
         }
+        setNumPages(null);
+        setActiveQuestionNo(null);
+        setAnnotations([]);
     }, [selectedSubject]);
 
-    // Autosave every 30s
     useEffect(() => {
         const interval = setInterval(() => {
             setSaving(true);
@@ -56,31 +226,75 @@ export default function OSMMarking() {
         return () => clearInterval(interval);
     }, []);
 
-    // Random FR check
     useEffect(() => {
         const timeout = setTimeout(() => setShowFR(true), 60000 + Math.random() * 120000);
         return () => clearTimeout(timeout);
     }, []);
 
-    // ESC to exit fullscreen
     useEffect(() => {
         const handler = (e) => { if (e.key === 'Escape') setPdfFullscreen(false); };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
     }, []);
 
-    const onDocumentLoadSuccess = useCallback(({ numPages: n }) => {
-        setNumPages(n);
+    // Stable callback for onLoadSuccess
+    const handlePdfLoad = useCallback((n) => { setNumPages(n); }, []);
+
+    // Stable PDF file path (only changes when doc tab or subject changes)
+    const currentPdf = useMemo(() => {
+        if (selectedSubject.id === 'science') {
+            const tab = scienceDocTabs.find(t => t.id === activeDocTab);
+            return tab ? tab.pdf : scienceDocTabs[0].pdf;
+        }
+        return selectedSubject.pdf;
+    }, [selectedSubject.id, activeDocTab]);
+
+    const currentDocLabel = useMemo(() => {
+        if (selectedSubject.id === 'science') {
+            const tab = scienceDocTabs.find(t => t.id === activeDocTab);
+            return tab ? tab.label : 'Answer Sheet';
+        }
+        return 'AI Report';
+    }, [selectedSubject.id, activeDocTab]);
+
+    // Scroll PDF to page for a question
+    const scrollPdfToQuestion = useCallback((questionNo) => {
+        if (selectedSubject.id !== 'science') return;
+        const pageMap = sciencePageMap[activeDocTab];
+        if (!pageMap) return;
+        const targetPage = pageMap[questionNo];
+        if (!targetPage || !pageRefs.current[targetPage]) return;
+        pageRefs.current[targetPage].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [selectedSubject.id, activeDocTab]);
+
+    const handleQuestionClick = useCallback((questionNo) => {
+        setActiveQuestionNo(questionNo);
+        scrollPdfToQuestion(questionNo);
+    }, [scrollPdfToQuestion]);
+
+    // Annotation handlers (stable callbacks)
+    const handleAddAnnotation = useCallback((annot) => {
+        setAnnotations(prev => [...prev, annot]);
+    }, []);
+
+    const handleMoveAnnotation = useCallback((id, x, y) => {
+        setAnnotations(prev => prev.map(a => a.id === id ? { ...a, x, y } : a));
+    }, []);
+
+    const handleRemoveAnnotation = useCallback((id) => {
+        setAnnotations(prev => prev.filter(a => a.id !== id));
     }, []);
 
     const totalObtained = marks.reduce((sum, q) => sum + (q.marksObtained || 0), 0) + graceMarks;
     const totalMax = selectedSubject.totalMarks || 80;
 
-    const updateMark = (index, value) => {
-        const maxForQ = marks[index].maxMarks;
-        const clamped = Math.max(0, Math.min(maxForQ, Number(value) || 0));
-        setMarks(prev => prev.map((q, i) => i === index ? { ...q, marksObtained: clamped } : q));
-    };
+    const updateMark = useCallback((index, value) => {
+        setMarks(prev => {
+            const maxForQ = prev[index].maxMarks;
+            const clamped = Math.max(0, Math.min(maxForQ, Number(value) || 0));
+            return prev.map((q, i) => i === index ? { ...q, marksObtained: clamped } : q);
+        });
+    }, []);
 
     const handleSubmit = () => {
         if (!sheet) return;
@@ -134,56 +348,21 @@ export default function OSMMarking() {
         return null;
     };
 
-    // PDF Viewer component (shared between normal and fullscreen)
-    const PdfViewer = ({ isFullscreen }) => (
-        <div ref={pdfContainerRef} className={`overflow-y-auto ${isFullscreen ? 'h-[calc(100vh-48px)]' : 'flex-1'}`}
-            style={{ background: '#525659' }}>
-            <Document
-                file={selectedSubject.pdf}
-                onLoadSuccess={onDocumentLoadSuccess}
-                loading={
-                    <div className="flex items-center justify-center py-20">
-                        <div className="text-center">
-                            <div className="w-10 h-10 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                            <p className="text-xs text-white/70 font-medium">Loading {selectedSubject.name} PDF...</p>
-                        </div>
-                    </div>
-                }
-                error={
-                    <div className="flex items-center justify-center py-20">
-                        <div className="text-center">
-                            <p className="text-sm text-white/80 font-bold mb-1">Failed to load PDF</p>
-                            <p className="text-[10px] text-white/50">Check that {selectedSubject.pdf} exists in the public folder</p>
-                        </div>
-                    </div>
-                }
-            >
-                <div className="flex flex-col items-center py-4 gap-4">
-                    {Array.from({ length: numPages || 0 }, (_, i) => (
-                        <div key={`page_${i + 1}`} className="shadow-lg rounded-lg overflow-hidden">
-                            <Page
-                                pageNumber={i + 1}
-                                width={isFullscreen ? Math.min(900, window.innerWidth - 80) : 580}
-                                renderTextLayer={true}
-                                renderAnnotationLayer={true}
-                            />
-                        </div>
-                    ))}
-                </div>
-            </Document>
-        </div>
-    );
+    const docTabIcons = { answersheet: FileText, questionpaper: ClipboardList, aireport: Sparkles };
+    const getDocTabs = () => {
+        if (selectedSubject.id === 'science') return scienceDocTabs;
+        return [{ id: 'aireport', label: 'AI Report', pdf: selectedSubject.pdf }];
+    };
 
     return (
         <div className="space-y-0">
-            {/* Fullscreen PDF Overlay */}
+            {/* Fullscreen PDF */}
             {pdfFullscreen && (
                 <div className="fixed inset-0 z-50 flex flex-col" style={{ background: '#525659' }}>
-                    {/* Fullscreen topbar */}
                     <div className="flex items-center justify-between px-4 py-2 border-b border-white/10" style={{ background: '#3B3F44' }}>
                         <div className="flex items-center gap-3">
                             <FileText className="w-4 h-4 text-white/70" />
-                            <span className="text-sm font-bold text-white">{selectedSubject.name} — Answer Sheet</span>
+                            <span className="text-sm font-bold text-white">{selectedSubject.name} — {currentDocLabel}</span>
                             {numPages && <span className="text-[10px] text-white/50 font-medium">{numPages} pages</span>}
                         </div>
                         <button onClick={() => setPdfFullscreen(false)}
@@ -192,7 +371,17 @@ export default function OSMMarking() {
                             <span className="text-[9px] text-white/40 ml-1">ESC</span>
                         </button>
                     </div>
-                    <PdfViewer isFullscreen={true} />
+                    <StablePdfViewer
+                        file={currentPdf}
+                        isFullscreen={true}
+                        onLoadSuccess={handlePdfLoad}
+                        pageRefs={null}
+                        annotations={annotations}
+                        activeTool={activeTool}
+                        onAddAnnotation={handleAddAnnotation}
+                        onMoveAnnotation={handleMoveAnnotation}
+                        onRemoveAnnotation={handleRemoveAnnotation}
+                    />
                 </div>
             )}
 
@@ -224,7 +413,7 @@ export default function OSMMarking() {
                                     style={{ boxShadow: '0 4px 16px rgba(0,0,0,0.08), 0 12px 40px rgba(0,0,0,0.06)' }}>
                                     {pdfSubjects.map(subj => (
                                         <button key={subj.id}
-                                            onClick={() => { setSelectedSubject(subj); setSubjectDropdownOpen(false); setNumPages(null); }}
+                                            onClick={() => { setSelectedSubject(subj); setSubjectDropdownOpen(false); }}
                                             className={`w-full text-left px-4 py-2.5 text-xs font-medium transition-all duration-150 flex items-center gap-2 ${selectedSubject.id === subj.id ? 'bg-primary-light text-primary font-bold' : 'text-text-secondary hover:bg-canvas'}`}>
                                             <FileText className="w-3.5 h-3.5" />
                                             {subj.name}
@@ -236,7 +425,6 @@ export default function OSMMarking() {
                         )}
                     </div>
 
-                    {/* Autosave indicator */}
                     <div className="flex items-center gap-1.5">
                         {saving ? (
                             <><div className="w-2 h-2 rounded-full bg-accent-amber animate-pulse" /><span className="text-[10px] text-accent-amber font-medium">Saving...</span></>
@@ -254,39 +442,73 @@ export default function OSMMarking() {
                 </div>
             </div>
 
-            {/* Main Split View */}
+            {/* Main Split */}
             <div className="flex" style={{ height: 'calc(100vh - 130px)' }}>
-                {/* Left: PDF Viewer */}
+                {/* Left: PDF */}
                 <div className={`flex-1 flex flex-col ${showAI ? 'w-[45%]' : 'w-[60%]'} border-r border-border-light`}>
-                    {/* Annotation Toolbar */}
+                    {/* Toolbar */}
                     <div className="flex items-center gap-2 px-4 py-2 border-b border-border-light" style={{ background: '#F8FAFC' }}>
+                        {/* Doc Tabs */}
+                        <div className="flex items-center gap-1 mr-2">
+                            {getDocTabs().map(tab => {
+                                const Icon = docTabIcons[tab.id] || FileText;
+                                const isActive = activeDocTab === tab.id;
+                                return (
+                                    <button key={tab.id}
+                                        onClick={() => { setActiveDocTab(tab.id); setNumPages(null); pageRefs.current = {}; }}
+                                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all duration-150 ${isActive ? 'text-white shadow-sm' : 'text-text-secondary hover:bg-canvas hover:text-text-primary'}`}
+                                        style={isActive ? { background: '#6366F1' } : {}}>
+                                        <Icon className="w-3.5 h-3.5" /> {tab.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <div className="w-px h-5 bg-border-light" />
+
+                        {/* Annotation Tools */}
                         {tools.map(t => (
                             <button key={t.id} onClick={() => setActiveTool(activeTool === t.id ? null : t.id)}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 ${activeTool === t.id ? 'text-white shadow-sm' : 'text-text-secondary hover:bg-canvas'}`}
-                                style={activeTool === t.id ? { background: t.color } : {}}>
-                                <t.icon className="w-3.5 h-3.5" /> {t.label}
+                                className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-medium transition-all duration-150 ${activeTool === t.id ? 'text-white shadow-sm' : 'text-text-muted hover:bg-canvas hover:text-text-secondary'}`}
+                                style={activeTool === t.id ? { background: t.color } : {}}
+                                title={t.label}>
+                                <t.icon className="w-3 h-3" />
                             </button>
                         ))}
+
+                        {annotations.length > 0 && (
+                            <button onClick={() => setAnnotations([])}
+                                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-medium text-text-muted hover:bg-red-50 hover:text-accent-rose transition-all duration-150"
+                                title="Clear all annotations">
+                                <Trash2 className="w-3 h-3" />
+                            </button>
+                        )}
+
                         <div className="flex-1" />
                         <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-2 px-3 py-1 rounded-lg" style={{ background: '#EEF2FF' }}>
-                                <FileText className="w-3.5 h-3.5 text-primary" />
-                                <span className="text-[10px] font-bold text-primary">{selectedSubject.name}.pdf</span>
-                                {numPages && <span className="text-[9px] text-primary/60">• {numPages} pages</span>}
-                            </div>
+                            {numPages && <span className="text-[9px] text-text-muted font-medium">{numPages} pages</span>}
                             <button onClick={() => setPdfFullscreen(true)}
-                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:bg-canvas hover:text-text-primary transition-all duration-150"
+                                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:bg-canvas hover:text-text-primary transition-all duration-150"
                                 title="View PDF in fullscreen">
                                 <Maximize2 className="w-3.5 h-3.5" />
                             </button>
                         </div>
                     </div>
 
-                    {/* Direct PDF Pages - Scrollable */}
-                    <PdfViewer isFullscreen={false} />
+                    {/* PDF Pages */}
+                    <StablePdfViewer
+                        file={currentPdf}
+                        isFullscreen={false}
+                        onLoadSuccess={handlePdfLoad}
+                        pageRefs={pageRefs}
+                        annotations={annotations}
+                        activeTool={activeTool}
+                        onAddAnnotation={handleAddAnnotation}
+                        onMoveAnnotation={handleMoveAnnotation}
+                        onRemoveAnnotation={handleRemoveAnnotation}
+                    />
                 </div>
 
-                {/* Right: Marking Panel */}
+                {/* Right: Marks Panel */}
                 <div className={`flex flex-col ${showAI ? 'w-[25%]' : 'w-[40%]'} overflow-y-auto`} style={{ background: '#FFFFFF' }}>
                     <div className="p-4 border-b border-border-light">
                         <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
@@ -306,27 +528,32 @@ export default function OSMMarking() {
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-                        {marks.map((q, i) => (
-                            <div key={q.questionNo}
-                                className={`flex items-center gap-3 p-3 rounded-xl transition-all duration-150 ${q.marksObtained > q.maxMarks ? 'bg-red-50 border border-red-200' : 'hover:bg-canvas'}`}
-                                style={q.status ? { border: `1px solid ${getStatusStyle(q).borderColor}`, background: getStatusStyle(q).background } : {}}>
-                                <div className="w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold" style={{ background: '#EEF2FF', color: '#6366F1' }}>
-                                    Q{q.questionNo}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                        <p className="text-[10px] text-text-muted">Max: {q.maxMarks}</p>
-                                        {getStatusBadge(q)}
-                                        {q.confidence && <span className="text-[8px] text-text-muted">{q.confidence}%</span>}
+                        {marks.map((q, i) => {
+                            const isActive = activeQuestionNo === q.questionNo;
+                            return (
+                                <div key={q.questionNo}
+                                    onClick={() => handleQuestionClick(q.questionNo)}
+                                    className={`flex items-center gap-3 p-3 rounded-xl transition-all duration-150 cursor-pointer ${q.marksObtained > q.maxMarks ? 'bg-red-50 border border-red-200' : isActive ? 'ring-2 ring-primary shadow-sm' : 'hover:bg-canvas'}`}
+                                    style={q.status && !isActive ? { border: `1px solid ${getStatusStyle(q).borderColor}`, background: getStatusStyle(q).background } : isActive ? { border: '1px solid #6366F1', background: '#EEF2FF' } : {}}>
+                                    <div className="w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold"
+                                        style={isActive ? { background: '#6366F1', color: '#FFFFFF' } : { background: '#EEF2FF', color: '#6366F1' }}>
+                                        Q{q.questionNo}
                                     </div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                            <p className="text-[10px] text-text-muted">Max: {q.maxMarks}</p>
+                                            {getStatusBadge(q)}
+                                            {q.confidence && <span className="text-[8px] text-text-muted">{q.confidence}%</span>}
+                                        </div>
+                                    </div>
+                                    <input type="number" value={q.marksObtained || ''} onChange={e => updateMark(i, e.target.value)}
+                                        onClick={e => e.stopPropagation()}
+                                        className="lux-input w-16 px-2 py-1.5 text-sm text-center font-bold" min="0" max={q.maxMarks} />
                                 </div>
-                                <input type="number" value={q.marksObtained || ''} onChange={e => updateMark(i, e.target.value)}
-                                    className="lux-input w-16 px-2 py-1.5 text-sm text-center font-bold" min="0" max={q.maxMarks} />
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
 
-                    {/* Grace Marks */}
                     {exam.graceMarksEnabled && (
                         <div className="px-4 py-3 border-t border-border-light">
                             <label className="flex items-center justify-between">
@@ -338,7 +565,6 @@ export default function OSMMarking() {
                         </div>
                     )}
 
-                    {/* Total & Submit */}
                     <div className="p-4 border-t border-border-light space-y-3">
                         <div className="flex items-center justify-between">
                             <span className="text-sm font-bold text-text-primary">Total Marks</span>
@@ -362,6 +588,7 @@ export default function OSMMarking() {
                             sheet={sheet}
                             selectedSubject={selectedSubject}
                             aiEvaluationData={selectedSubject.id === 'science' ? scienceAIEvaluation : null}
+                            activeQuestionNo={activeQuestionNo}
                         />
                     </div>
                 )}
@@ -388,7 +615,6 @@ export default function OSMMarking() {
                 </div>
             )}
 
-            {/* FR Check Modal */}
             {showFR && <FRCheckPanel onClose={() => setShowFR(false)} />}
         </div>
     );
